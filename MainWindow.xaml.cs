@@ -155,7 +155,7 @@ namespace CatCursor
             };
         }
 
-        private void OnTimerTick(object sender, EventArgs e)
+        private void OnTimerTick(object? sender, EventArgs e)
         {
             if (_isSwatting) return;
             
