@@ -1,113 +1,202 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Runtime.InteropServices;
+using System.Windows.Threading;
 
 namespace CatCursor
 {
     public partial class MainWindow : Window
     {
-        private Point _mousePosition;
-        private Point _petPosition;
-        private bool _isSwatting = false;
-        private const double PET_SPEED = 8.0;
-        private const double SWAT_DURATION = 0.3;
-        
-        private enum PetType { Cat, Husky, Bird }
-        private PetType _currentPet = PetType.Cat;
-        
-        // Win32 API for cursor manipulation
+        private const int WH_MOUSE_LL = 14;
+        private const int WH_KEYBOARD_LL = 13;
+        private const int WM_MOUSEMOVE = 0x0200;
+        private const int WM_LBUTTONDOWN = 0x0201;
+        private const int WM_KEYDOWN = 0x0100;
+        private const int WM_SYSKEYDOWN = 0x0104;
+        private const int VK_Q = 0x51;
+        private const int VK_D1 = 0x31;
+        private const int VK_D2 = 0x32;
+        private const int VK_D3 = 0x33;
+        private const int VK_CONTROL = 0x11;
+        private const int VK_SHIFT = 0x10;
+
+        private delegate IntPtr LowLevelHookProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MSLLHOOKSTRUCT
+        {
+            public NativePoint pt;
+            public uint mouseData;
+            public uint flags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct KBDLLHOOKSTRUCT
+        {
+            public uint vkCode;
+            public uint scanCode;
+            public uint flags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelHookProc lpfn, IntPtr hMod, uint dwThreadId);
+
+        [DllImport("user32.dll")]
+        private static extern bool UnhookWindowsEx(IntPtr hhk);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern short GetKeyState(int vKey);
+
         [DllImport("user32.dll")]
         private static extern bool ShowCursor(bool bShow);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+        private static readonly LowLevelHookProc MouseHookProc = OnMouseHook;
+        private static readonly LowLevelHookProc KeyboardHookProc = OnKeyboardHook;
+        private static IntPtr _mouseHook = IntPtr.Zero;
+        private static IntPtr _keyboardHook = IntPtr.Zero;
+        private static MainWindow? _instance;
+
+        private readonly DispatcherTimer? _timer;
+        private Point _mousePosition;
+        private Point _petPosition;
+        private bool _isSwatting;
+        private const double PET_SPEED = 8.0;
+        private const double SWAT_DURATION = 0.3;
+
+        private enum PetType { Cat, Husky, Bird }
+        private PetType _currentPet = PetType.Cat;
 
         public MainWindow()
         {
             InitializeComponent();
-            
-            // Make window cover all screens
+
             Left = SystemParameters.VirtualScreenLeft;
             Top = SystemParameters.VirtualScreenTop;
             Width = SystemParameters.VirtualScreenWidth;
             Height = SystemParameters.VirtualScreenHeight;
-            
-            // Hide the default cursor
-            this.Cursor = Cursors.None;
+
+            _petPosition = new Point(Width / 2, Height / 2);
+            _instance = this;
+
             ShowCursor(false);
-            
-            // Initialize positions
-            _petPosition = new Point(400, 300);
-            
-            // Set up event handlers
-            this.MouseMove += OnMouseMove;
-            this.MouseDown += OnMouseDown;
-            
-            // Start the game loop
-            var timer = new System.Windows.Threading.DispatcherTimer();
-            timer.Interval = TimeSpan.FromMilliseconds(16); // ~60 FPS
-            timer.Tick += OnTimerTick;
-            timer.Start();
+
+            IntPtr module = GetModuleHandle(null);
+            _mouseHook = SetWindowsHookEx(WH_MOUSE_LL, MouseHookProc, module, 0);
+            _keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, KeyboardHookProc, module, 0);
+
+            if (_mouseHook == IntPtr.Zero || _keyboardHook == IntPtr.Zero)
+            {
+                int error = Marshal.GetLastWin32Error();
+                Loaded += (s, e) => Close();
+                MessageBox.Show($"Could not install mouse/keyboard hooks (Win32 error {error}).", "CatCursor");
+                return;
+            }
+
+            _timer = new DispatcherTimer();
+            _timer.Interval = TimeSpan.FromMilliseconds(16);
+            _timer.Tick += OnTimerTick;
+            _timer.Start();
         }
 
-        private void OnKeyDown(object sender, KeyEventArgs e)
+        private static IntPtr OnMouseHook(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            // Require Ctrl+Shift for all hotkeys to avoid interfering with typing
-            if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 
-                (ModifierKeys.Control | ModifierKeys.Shift))
+            IntPtr hook = _mouseHook;
+            if (nCode >= 0 && _instance != null)
+            {
+                _instance.HandleMouseHook(wParam, lParam);
+            }
+            return CallNextHookEx(hook, nCode, wParam, lParam);
+        }
+
+        private static IntPtr OnKeyboardHook(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            IntPtr hook = _keyboardHook;
+            if (nCode >= 0 && _instance != null)
+            {
+                _instance.HandleKeyboardHook(wParam, lParam);
+            }
+            return CallNextHookEx(hook, nCode, wParam, lParam);
+        }
+
+        private void HandleMouseHook(IntPtr wParam, IntPtr lParam)
+        {
+            int message = wParam.ToInt32();
+            var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+
+            if (message == WM_MOUSEMOVE)
+            {
+                UpdatePointer(info.pt.X, info.pt.Y);
+            }
+            else if (message == WM_LBUTTONDOWN && !_isSwatting)
+            {
+                TriggerSwat();
+            }
+        }
+
+        private void HandleKeyboardHook(IntPtr wParam, IntPtr lParam)
+        {
+            int message = wParam.ToInt32();
+            if (message != WM_KEYDOWN && message != WM_SYSKEYDOWN)
             {
                 return;
             }
 
-            if (e.Key == Key.Q)
+            bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            if (!ctrl || !shift)
+            {
+                return;
+            }
+
+            var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+            int key = (int)info.vkCode;
+
+            if (key == VK_Q)
             {
                 Close();
             }
-            else if (e.Key == Key.D1)
+            else if (key == VK_D1)
             {
                 SwitchPet(PetType.Cat);
             }
-            else if (e.Key == Key.D2)
+            else if (key == VK_D2)
             {
                 SwitchPet(PetType.Husky);
             }
-            else if (e.Key == Key.D3)
+            else if (key == VK_D3)
             {
                 SwitchPet(PetType.Bird);
             }
         }
 
-        private void SwitchPet(PetType pet)
+        private void UpdatePointer(int screenX, int screenY)
         {
-            _currentPet = pet;
-            
-            // Hide all pets
-            CatCanvas.Visibility = Visibility.Collapsed;
-            HuskyCanvas.Visibility = Visibility.Collapsed;
-            BirdCanvas.Visibility = Visibility.Collapsed;
-            
-            // Show selected pet
-            switch (pet)
-            {
-                case PetType.Cat:
-                    CatCanvas.Visibility = Visibility.Visible;
-                    break;
-                case PetType.Husky:
-                    HuskyCanvas.Visibility = Visibility.Visible;
-                    break;
-                case PetType.Bird:
-                    BirdCanvas.Visibility = Visibility.Visible;
-                    break;
-            }
-        }
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerInch;
+            double scale = 96.0 / dpi;
+            _mousePosition = new Point(screenX * scale - Left, screenY * scale - Top);
 
-        private void OnMouseMove(object sender, MouseEventArgs e)
-        {
-            _mousePosition = e.GetPosition(this);
             LaserDot.Visibility = Visibility.Visible;
-            
-            // Show current pet
+            LaserDot.Margin = new Thickness(_mousePosition.X - 6, _mousePosition.Y - 6, 0, 0);
+
             switch (_currentPet)
             {
                 case PetType.Cat:
@@ -120,16 +209,27 @@ namespace CatCursor
                     BirdCanvas.Visibility = Visibility.Visible;
                     break;
             }
-            
-            // Position laser dot at mouse
-            LaserDot.Margin = new Thickness(_mousePosition.X - 6, _mousePosition.Y - 6, 0, 0);
         }
 
-        private void OnMouseDown(object sender, MouseButtonEventArgs e)
+        private void SwitchPet(PetType pet)
         {
-            if (!_isSwatting)
+            _currentPet = pet;
+
+            CatCanvas.Visibility = Visibility.Collapsed;
+            HuskyCanvas.Visibility = Visibility.Collapsed;
+            BirdCanvas.Visibility = Visibility.Collapsed;
+
+            switch (pet)
             {
-                TriggerSwat();
+                case PetType.Cat:
+                    CatCanvas.Visibility = Visibility.Visible;
+                    break;
+                case PetType.Husky:
+                    HuskyCanvas.Visibility = Visibility.Visible;
+                    break;
+                case PetType.Bird:
+                    BirdCanvas.Visibility = Visibility.Visible;
+                    break;
             }
         }
 
@@ -157,22 +257,23 @@ namespace CatCursor
 
         private void OnTimerTick(object? sender, EventArgs e)
         {
-            if (_isSwatting) return;
-            
-            // Move pet towards laser dot
+            if (_isSwatting)
+            {
+                return;
+            }
+
             double dx = _mousePosition.X - _petPosition.X;
             double dy = _mousePosition.Y - _petPosition.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
-            
+
             double stopDistance = _currentPet == PetType.Bird ? 30 : 50;
-            
+
             if (distance > stopDistance)
             {
                 _petPosition.X += (dx / distance) * PET_SPEED;
                 _petPosition.Y += (dy / distance) * PET_SPEED;
             }
-            
-            // Update pet position
+
             var translate = GetCurrentTranslate();
             double petSize = GetPetSize();
             translate.X = _petPosition.X - petSize / 2;
@@ -182,11 +283,10 @@ namespace CatCursor
         private void TriggerSwat()
         {
             _isSwatting = true;
-            
+
             var translate = GetCurrentTranslate();
             double petSize = GetPetSize();
-            
-            // Create swat animation - pet lunges toward the dot
+
             DoubleAnimation xAnimation = new DoubleAnimation
             {
                 From = translate.X,
@@ -194,7 +294,7 @@ namespace CatCursor
                 Duration = TimeSpan.FromSeconds(SWAT_DURATION),
                 AutoReverse = true
             };
-            
+
             DoubleAnimation yAnimation = new DoubleAnimation
             {
                 From = translate.Y,
@@ -202,18 +302,29 @@ namespace CatCursor
                 Duration = TimeSpan.FromSeconds(SWAT_DURATION),
                 AutoReverse = true
             };
-            
-            xAnimation.Completed += (s, e) =>
-            {
-                _isSwatting = false;
-            };
-            
+
+            xAnimation.Completed += (s, e) => _isSwatting = false;
+
             translate.BeginAnimation(TranslateTransform.XProperty, xAnimation);
             translate.BeginAnimation(TranslateTransform.YProperty, yAnimation);
         }
 
         protected override void OnClosed(EventArgs e)
         {
+            _timer?.Stop();
+
+            if (_mouseHook != IntPtr.Zero)
+            {
+                UnhookWindowsEx(_mouseHook);
+                _mouseHook = IntPtr.Zero;
+            }
+            if (_keyboardHook != IntPtr.Zero)
+            {
+                UnhookWindowsEx(_keyboardHook);
+                _keyboardHook = IntPtr.Zero;
+            }
+
+            _instance = null;
             ShowCursor(true);
             base.OnClosed(e);
         }
