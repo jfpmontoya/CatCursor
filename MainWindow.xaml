@@ -19,6 +19,14 @@
                 <DropShadowEffect Color="Red" BlurRadius="10" ShadowDepth="0" Opacity="0.8"/>
             </Ellipse.Effect>
         </Ellipse>
+
+        <!-- Swat impact flash -->
+        <Ellipse x:Name="SwatFlash"
+                 Width="12" Height="12"
+                 Stroke="Yellow"
+                 StrokeThickness="3"
+                 Opacity="0"
+                 Visibility="Hidden"/>
         
         <!-- Cat (black cat with green eyes) -->
         <Canvas x:Name="CatCanvas"

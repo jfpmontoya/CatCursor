@@ -34,6 +34,15 @@ namespace CatCursor
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int left;
+            public int top;
+            public int right;
+            public int bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         private struct MSLLHOOKSTRUCT
         {
             public NativePoint pt;
@@ -66,7 +75,7 @@ namespace CatCursor
         private static extern short GetKeyState(int vKey);
 
         [DllImport("user32.dll")]
-        private static extern uint GetDpiForWindow(IntPtr hwnd);
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
         [DllImport("user32.dll")]
         private static extern bool ShowCursor(bool bShow);
@@ -84,6 +93,7 @@ namespace CatCursor
         private Point _mousePosition;
         private Point _petPosition;
         private bool _isSwatting;
+        private int _cursorHideCount;
         private const double PET_SPEED = 8.0;
         private const double SWAT_DURATION = 0.3;
 
@@ -103,6 +113,7 @@ namespace CatCursor
             _instance = this;
 
             ShowCursor(false);
+            _cursorHideCount = 1;
 
             IntPtr moduleHandle;
             using (Process process = Process.GetCurrentProcess())
@@ -206,16 +217,24 @@ namespace CatCursor
         private void UpdatePointer(int screenX, int screenY)
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            uint dpi = hwnd != IntPtr.Zero ? GetDpiForWindow(hwnd) : 96;
-            if (dpi == 0)
+            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out RECT rect))
             {
-                dpi = 96;
+                return;
             }
-            double scale = 96.0 / dpi;
-            _mousePosition = new Point(screenX * scale - Left, screenY * scale - Top);
+
+            double physicalWidth = rect.right - rect.left;
+            double physicalHeight = rect.bottom - rect.top;
+            if (physicalWidth <= 0 || physicalHeight <= 0)
+            {
+                return;
+            }
+
+            double x = (screenX - rect.left) * (Width / physicalWidth);
+            double y = (screenY - rect.top) * (Height / physicalHeight);
+            _mousePosition = new Point(x, y);
 
             LaserDot.Visibility = Visibility.Visible;
-            LaserDot.Margin = new Thickness(_mousePosition.X - 6, _mousePosition.Y - 6, 0, 0);
+            LaserDot.Margin = new Thickness(x - 6, y - 6, 0, 0);
 
             switch (_currentPet)
             {
@@ -277,6 +296,9 @@ namespace CatCursor
 
         private void OnTimerTick(object? sender, EventArgs e)
         {
+            ShowCursor(false);
+            _cursorHideCount++;
+
             if (_isSwatting)
             {
                 return;
@@ -312,7 +334,8 @@ namespace CatCursor
                 From = translate.X,
                 To = _mousePosition.X - petSize / 2,
                 Duration = TimeSpan.FromSeconds(SWAT_DURATION),
-                AutoReverse = true
+                AutoReverse = true,
+                FillBehavior = FillBehavior.Stop
             };
 
             DoubleAnimation yAnimation = new DoubleAnimation
@@ -320,13 +343,40 @@ namespace CatCursor
                 From = translate.Y,
                 To = _mousePosition.Y - petSize / 2,
                 Duration = TimeSpan.FromSeconds(SWAT_DURATION),
-                AutoReverse = true
+                AutoReverse = true,
+                FillBehavior = FillBehavior.Stop
             };
 
-            xAnimation.Completed += (s, e) => _isSwatting = false;
+            xAnimation.Completed += (s, e) =>
+            {
+                translate.BeginAnimation(TranslateTransform.XProperty, null);
+                translate.BeginAnimation(TranslateTransform.YProperty, null);
+                _isSwatting = false;
+            };
 
             translate.BeginAnimation(TranslateTransform.XProperty, xAnimation);
             translate.BeginAnimation(TranslateTransform.YProperty, yAnimation);
+
+            SwatFlash.Visibility = Visibility.Visible;
+            SwatFlash.Opacity = 1;
+            SwatFlash.Width = 12;
+            SwatFlash.Height = 12;
+            SwatFlash.Margin = new Thickness(_mousePosition.X - 6, _mousePosition.Y - 6, 0, 0);
+
+            DoubleAnimation growX = new DoubleAnimation(12, 60, TimeSpan.FromSeconds(SWAT_DURATION));
+            DoubleAnimation growY = new DoubleAnimation(12, 60, TimeSpan.FromSeconds(SWAT_DURATION));
+            DoubleAnimation fade = new DoubleAnimation(1.0, 0.0, TimeSpan.FromSeconds(SWAT_DURATION));
+            fade.Completed += (s, e) =>
+            {
+                SwatFlash.BeginAnimation(Ellipse.WidthProperty, null);
+                SwatFlash.BeginAnimation(Ellipse.HeightProperty, null);
+                SwatFlash.BeginAnimation(Ellipse.OpacityProperty, null);
+                SwatFlash.Visibility = Visibility.Hidden;
+            };
+
+            SwatFlash.BeginAnimation(Ellipse.WidthProperty, growX);
+            SwatFlash.BeginAnimation(Ellipse.HeightProperty, growY);
+            SwatFlash.BeginAnimation(Ellipse.OpacityProperty, fade);
         }
 
         protected override void OnClosed(EventArgs e)
@@ -345,7 +395,11 @@ namespace CatCursor
             }
 
             _instance = null;
-            ShowCursor(true);
+            while (_cursorHideCount > 0)
+            {
+                ShowCursor(true);
+                _cursorHideCount--;
+            }
             base.OnClosed(e);
         }
     }
