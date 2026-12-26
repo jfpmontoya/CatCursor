@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -62,6 +63,9 @@ namespace CatCursor
 
         [DllImport("user32.dll")]
         private static extern short GetKeyState(int vKey);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
 
         [DllImport("user32.dll")]
         private static extern bool ShowCursor(bool bShow);
@@ -190,7 +194,12 @@ namespace CatCursor
 
         private void UpdatePointer(int screenX, int screenY)
         {
-            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerInch;
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            uint dpi = hwnd != IntPtr.Zero ? GetDpiForWindow(hwnd) : 96;
+            if (dpi == 0)
+            {
+                dpi = 96;
+            }
             double scale = 96.0 / dpi;
             _mousePosition = new Point(screenX * scale - Left, screenY * scale - Top);
 
