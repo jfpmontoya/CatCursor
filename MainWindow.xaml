@@ -50,7 +50,7 @@
             <Ellipse Canvas.Left="31" Canvas.Top="22" Width="2" Height="2" Fill="Pink"/>
             
             <!-- Tail -->
-            <Path Data="M 52,35 Q 60,30 58,20" Stroke="Black" StrokeThickness="4" Fill="None"/>
+            <Path Data="M 52,35 Q 60,30 58,20" Stroke="Black" StrokeThickness="4"/>
         </Canvas>
         
         <!-- Husky Puppy (brown and white) -->
@@ -92,7 +92,7 @@
             <Ellipse Canvas.Left="30" Canvas.Top="26" Width="4" Height="6" Fill="Pink"/>
             
             <!-- Tail (curled) -->
-            <Path Data="M 54,30 Q 62,25 58,18" Stroke="#8B4513" StrokeThickness="5" Fill="None"/>
+            <Path Data="M 54,30 Q 62,25 58,18" Stroke="#8B4513" StrokeThickness="5"/>
         </Canvas>
         
         <!-- Bird (sparrow/swallow) -->
