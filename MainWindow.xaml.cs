@@ -94,6 +94,7 @@ namespace CatCursor
         private Point _mousePosition;
         private Point _petPosition;
         private bool _isSwatting;
+        private Ellipse? _activePaw;
         private DateTime _swatEndTime;
         private int _cursorHideCount;
         private const double PET_SPEED = 8.0;
@@ -285,6 +286,17 @@ namespace CatCursor
             };
         }
 
+        private Ellipse GetCurrentPaw()
+        {
+            return _currentPet switch
+            {
+                PetType.Cat => CatPaw,
+                PetType.Husky => HuskyPaw,
+                PetType.Bird => BirdPaw,
+                _ => CatPaw
+            };
+        }
+
         private double GetPetSize()
         {
             return _currentPet switch
@@ -304,9 +316,14 @@ namespace CatCursor
             if (_isSwatting && DateTime.UtcNow >= _swatEndTime)
             {
                 _isSwatting = false;
-                var t = GetCurrentTranslate();
-                t.BeginAnimation(TranslateTransform.XProperty, null);
-                t.BeginAnimation(TranslateTransform.YProperty, null);
+                if (_activePaw != null)
+                {
+                    var pawTranslate = (TranslateTransform)_activePaw.RenderTransform;
+                    pawTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+                    pawTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+                    _activePaw.Visibility = Visibility.Collapsed;
+                    _activePaw = null;
+                }
                 SwatFlash.BeginAnimation(Ellipse.WidthProperty, null);
                 SwatFlash.BeginAnimation(Ellipse.HeightProperty, null);
                 SwatFlash.BeginAnimation(Ellipse.OpacityProperty, null);
@@ -344,26 +361,35 @@ namespace CatCursor
             var translate = GetCurrentTranslate();
             double petSize = GetPetSize();
 
-            DoubleAnimation xAnimation = new DoubleAnimation
+            Ellipse paw = GetCurrentPaw();
+            _activePaw = paw;
+            var pawTranslate = (TranslateTransform)paw.RenderTransform;
+
+            double restX = petSize / 2 - 7;
+            double restY = petSize / 2 - 7;
+            double targetX = _mousePosition.X - translate.X - 7;
+            double targetY = _mousePosition.Y - translate.Y - 7;
+
+            paw.Visibility = Visibility.Visible;
+            pawTranslate.X = restX;
+            pawTranslate.Y = restY;
+
+            DoubleAnimation pawX = new DoubleAnimation(restX, targetX, TimeSpan.FromSeconds(SWAT_DURATION))
             {
-                From = translate.X,
-                To = _mousePosition.X - petSize / 2,
-                Duration = TimeSpan.FromSeconds(SWAT_DURATION),
                 AutoReverse = true,
-                FillBehavior = FillBehavior.Stop
+                FillBehavior = FillBehavior.Stop,
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
             };
 
-            DoubleAnimation yAnimation = new DoubleAnimation
+            DoubleAnimation pawY = new DoubleAnimation(restY, targetY, TimeSpan.FromSeconds(SWAT_DURATION))
             {
-                From = translate.Y,
-                To = _mousePosition.Y - petSize / 2,
-                Duration = TimeSpan.FromSeconds(SWAT_DURATION),
                 AutoReverse = true,
-                FillBehavior = FillBehavior.Stop
+                FillBehavior = FillBehavior.Stop,
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
             };
 
-            translate.BeginAnimation(TranslateTransform.XProperty, xAnimation);
-            translate.BeginAnimation(TranslateTransform.YProperty, yAnimation);
+            pawTranslate.BeginAnimation(TranslateTransform.XProperty, pawX);
+            pawTranslate.BeginAnimation(TranslateTransform.YProperty, pawY);
 
             SwatFlash.Visibility = Visibility.Visible;
             SwatFlash.Opacity = 1;
