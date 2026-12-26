@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -103,17 +104,27 @@ namespace CatCursor
 
             ShowCursor(false);
 
-            IntPtr module = GetModuleHandle(null);
-            _mouseHook = SetWindowsHookEx(WH_MOUSE_LL, MouseHookProc, module, 0);
-            _keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, KeyboardHookProc, module, 0);
+            IntPtr moduleHandle;
+            using (Process process = Process.GetCurrentProcess())
+            {
+                moduleHandle = GetModuleHandle(process.MainModule?.ModuleName);
+            }
+
+            _mouseHook = SetWindowsHookEx(WH_MOUSE_LL, MouseHookProc, moduleHandle, 0);
+            int mouseError = _mouseHook == IntPtr.Zero ? Marshal.GetLastWin32Error() : 0;
+            _keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, KeyboardHookProc, moduleHandle, 0);
+            int keyboardError = _keyboardHook == IntPtr.Zero ? Marshal.GetLastWin32Error() : 0;
 
             if (_mouseHook == IntPtr.Zero || _keyboardHook == IntPtr.Zero)
             {
-                int error = Marshal.GetLastWin32Error();
+                string message = $"Hook installation failed. Mouse hook: {_mouseHook} (error {mouseError}). Keyboard hook: {_keyboardHook} (error {keyboardError}).";
+                Console.WriteLine(message);
                 Loaded += (s, e) => Close();
-                MessageBox.Show($"Could not install mouse/keyboard hooks (Win32 error {error}).", "CatCursor");
+                MessageBox.Show(message, "CatCursor");
                 return;
             }
+
+            Console.WriteLine("CatCursor running. Move the mouse; Ctrl+Shift+Q to exit.");
 
             _timer = new DispatcherTimer();
             _timer.Interval = TimeSpan.FromMilliseconds(16);
