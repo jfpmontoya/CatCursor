@@ -94,6 +94,7 @@ namespace CatCursor
         private Point _mousePosition;
         private Point _petPosition;
         private bool _isSwatting;
+        private DateTime _swatEndTime;
         private int _cursorHideCount;
         private const double PET_SPEED = 8.0;
         private const double SWAT_DURATION = 0.3;
@@ -173,7 +174,7 @@ namespace CatCursor
             {
                 UpdatePointer(info.pt.X, info.pt.Y);
             }
-            else if (message == WM_LBUTTONDOWN && !_isSwatting)
+            else if (message == WM_LBUTTONDOWN)
             {
                 TriggerSwat();
             }
@@ -300,6 +301,18 @@ namespace CatCursor
             ShowCursor(false);
             _cursorHideCount++;
 
+            if (_isSwatting && DateTime.UtcNow >= _swatEndTime)
+            {
+                _isSwatting = false;
+                var t = GetCurrentTranslate();
+                t.BeginAnimation(TranslateTransform.XProperty, null);
+                t.BeginAnimation(TranslateTransform.YProperty, null);
+                SwatFlash.BeginAnimation(Ellipse.WidthProperty, null);
+                SwatFlash.BeginAnimation(Ellipse.HeightProperty, null);
+                SwatFlash.BeginAnimation(Ellipse.OpacityProperty, null);
+                SwatFlash.Visibility = Visibility.Hidden;
+            }
+
             if (_isSwatting)
             {
                 return;
@@ -326,6 +339,7 @@ namespace CatCursor
         private void TriggerSwat()
         {
             _isSwatting = true;
+            _swatEndTime = DateTime.UtcNow.AddSeconds(SWAT_DURATION * 2);
 
             var translate = GetCurrentTranslate();
             double petSize = GetPetSize();
@@ -348,13 +362,6 @@ namespace CatCursor
                 FillBehavior = FillBehavior.Stop
             };
 
-            xAnimation.Completed += (s, e) =>
-            {
-                translate.BeginAnimation(TranslateTransform.XProperty, null);
-                translate.BeginAnimation(TranslateTransform.YProperty, null);
-                _isSwatting = false;
-            };
-
             translate.BeginAnimation(TranslateTransform.XProperty, xAnimation);
             translate.BeginAnimation(TranslateTransform.YProperty, yAnimation);
 
@@ -364,15 +371,17 @@ namespace CatCursor
             SwatFlash.Height = 12;
             SwatFlash.Margin = new Thickness(_mousePosition.X - 6, _mousePosition.Y - 6, 0, 0);
 
-            DoubleAnimation growX = new DoubleAnimation(12, 60, TimeSpan.FromSeconds(SWAT_DURATION));
-            DoubleAnimation growY = new DoubleAnimation(12, 60, TimeSpan.FromSeconds(SWAT_DURATION));
-            DoubleAnimation fade = new DoubleAnimation(1.0, 0.0, TimeSpan.FromSeconds(SWAT_DURATION));
-            fade.Completed += (s, e) =>
+            DoubleAnimation growX = new DoubleAnimation(12, 60, TimeSpan.FromSeconds(SWAT_DURATION))
             {
-                SwatFlash.BeginAnimation(Ellipse.WidthProperty, null);
-                SwatFlash.BeginAnimation(Ellipse.HeightProperty, null);
-                SwatFlash.BeginAnimation(Ellipse.OpacityProperty, null);
-                SwatFlash.Visibility = Visibility.Hidden;
+                FillBehavior = FillBehavior.Stop
+            };
+            DoubleAnimation growY = new DoubleAnimation(12, 60, TimeSpan.FromSeconds(SWAT_DURATION))
+            {
+                FillBehavior = FillBehavior.Stop
+            };
+            DoubleAnimation fade = new DoubleAnimation(1.0, 0.0, TimeSpan.FromSeconds(SWAT_DURATION))
+            {
+                FillBehavior = FillBehavior.Stop
             };
 
             SwatFlash.BeginAnimation(Ellipse.WidthProperty, growX);
