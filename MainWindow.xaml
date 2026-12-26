@@ -108,13 +108,13 @@
             <Ellipse Canvas.Left="12" Canvas.Top="16" Width="24" Height="20" Fill="#4A7C59"/>
             
             <!-- Bird head -->
-            <Circle Canvas.Left="28" Canvas.Top="10" Radius="8" Fill="#4A7C59"/>
+            <Ellipse Canvas.Left="28" Canvas.Top="10" Width="16" Height="16" Fill="#4A7C59"/>
             
             <!-- Beak -->
             <Polygon Points="36,14 42,16 36,18" Fill="Orange"/>
             
             <!-- Eye -->
-            <Circle Canvas.Left="32" Canvas.Top="12" Radius="2" Fill="Black"/>
+            <Ellipse Canvas.Left="32" Canvas.Top="12" Width="4" Height="4" Fill="Black"/>
             
             <!-- Wing -->
             <Ellipse Canvas.Left="14" Canvas.Top="18" Width="16" Height="10" Fill="#2D5A3D"/>
